@@ -80,6 +80,14 @@
   @media (orientation: portrait) { body.touch #rotate { display: flex; } }
   #wrong { left: 50%; top: 18%; transform: translateX(-50%); font-size: 26px; font-weight: 800;
            color: #ff5544; display: none; }
+
+  #speedo .heatbar { width: 120px; height: 10px; margin: 6px 0 0 auto; border-radius: 5px;
+                     background: rgba(255,255,255,.15); overflow: hidden; }
+  #speedo .heatfill { height: 100%; width: 0%; background: #38d6ff; transition: width .1s linear; }
+  #overheat { left: 50%; top: 26%; transform: translateX(-50%); font-size: 26px; font-weight: 800;
+              color: #ff3b30; display: none; text-shadow: 0 0 10px rgba(255,59,48,.8);
+              animation: heatblink .5s steps(1) infinite; }
+  @keyframes heatblink { 50% { opacity: 0; } }
 </style>
 </head>
 <body>
@@ -100,12 +108,14 @@
   <div class="num" id="speed">0</div>
   <div class="unit">KM/H</div>
   <div class="nitro" id="nitro">◇◇◇</div>
+  <div class="heatbar"><div class="heatfill" id="heatFill"></div></div>
 </div>
 
 <canvas id="minimap" width="170" height="170"></canvas>
 
 <div id="center" class="hud"><div class="count" id="count"></div></div>
 <div id="wrong" class="hud">WRONG WAY!</div>
+<div id="overheat" class="hud">⚠ Danger to Manifold!</div>
 
 <div id="results" class="hud">
   <h1 id="resTitle">FINISH!</h1>

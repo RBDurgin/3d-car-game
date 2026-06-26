@@ -13,6 +13,10 @@ const PLAYER_MAX_SPEED = 53;  // m/s (~190 km/h)
 const NITRO_MAX = 3;          // charges the player can bank
 const NITRO_TIME = 2.6;       // seconds of boost per charge
 const NITRO_TOP_SPEED = 70;   // m/s while boosting
+const HEAT_MAX = 100;         // engine temperature ceiling → overheat
+const HEAT_GAIN = 19;         // °/sec while boosting (1 charge ≈ 50, 2 ≈ 99)
+const HEAT_COOL = 16;         // °/sec cooling when off-boost
+const HEAT_DANGER = 90;       // flash the manifold warning above this
 
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
@@ -564,6 +568,7 @@ const player = {
   progress: 0, lap: 1, finished: false, finishTime: 0, champPoints: 0,
   lapStart: 0, lastLap: 0, bestLap: 0, wheelSpin: 0, steerVis: 0,
   nitro: 0, boostT: 0, slickT: 0, slickSpin: 0,
+  heat: 0, overheated: false, overheatT: 0, dropVel: 0, dropY: 0,
 };
 scene.add(player.group);
 
@@ -750,6 +755,8 @@ function resetItems() {
     c.mesh.rotation.set(0, 0, 0);
   }
   player.nitro = 0; player.boostT = 0; player.slickT = 0;
+  player.heat = 0; player.overheated = false; player.overheatT = 0;
+  player.dropVel = 0; player.dropY = 0; player.group.position.y = 0;
   for (const f of flames) f.visible = false;
 }
 
@@ -862,6 +869,16 @@ function fireNitro() {
     player.boostT = NITRO_TIME;
     blip(140, 750, 0.6, 'sawtooth', 0.09);
   }
+}
+
+// Engine cooks itself: cut power, kill the boost, and kick off the floor-drop
+// animation handled in updatePlayer(). The race ends as a DNF once the car settles.
+function overheat() {
+  player.overheated = true;
+  player.overheatT = 0;
+  player.boostT = 0;
+  for (const f of flames) f.visible = false;
+  blip(90, 40, 1.2, 'sawtooth', 0.12);   // low, dying-engine rumble
 }
 
 // touch controls: buttons live in index.html (#touchui) and feed the same `keys`
@@ -982,6 +999,8 @@ const ui = {
   champTable: document.getElementById('champTable'),
   resHint: document.getElementById('resHint'),
   wrong: document.getElementById('wrong'),
+  heatFill: document.getElementById('heatFill'),
+  overheat: document.getElementById('overheat'),
 };
 
 function fmtTime(t) {
@@ -1075,6 +1094,9 @@ function showResults() {
       : `${champ.name} WINS — you placed ${ordinal(playerStanding)}`;
     ui.resHint.innerHTML = 'Press <b>Enter</b> for a new championship';
   }
+  // Overheating is a DNF: the player isn't in finishOrder, so the table already
+  // ranks them by projected progress — just swap in the cause-of-death title.
+  if (player.overheated) ui.resTitle.textContent = '🔥 You have overheated!';
   ui.results.style.display = 'block';
 }
 
@@ -1114,8 +1136,12 @@ function updatePlayer(dt) {
   p.boostT = Math.max(0, p.boostT - dt);
   p.slickT = Math.max(0, p.slickT - dt);
   const boosting = p.boostT > 0 && state === 'racing' && !p.finished;
+  // engine temperature: climbs while boosting, dissipates otherwise
+  if (boosting) p.heat = Math.min(HEAT_MAX, p.heat + HEAT_GAIN * dt);
+  else if (state !== 'countdown') p.heat = Math.max(0, p.heat - HEAT_COOL * dt);
+  if (p.heat >= HEAT_MAX && !p.overheated && state === 'racing' && !p.finished) overheat();
   let accel = 0;
-  if (state === 'racing' && !p.finished) {
+  if (state === 'racing' && !p.finished && !p.overheated) {
     if (accelerate || boosting) {
       const headroom = clamp(1 - Math.max(fwdSpeed, 0) / PLAYER_MAX_SPEED, 0, 1);
       accel = (onTrack ? 17 : 7) * headroom + (boosting ? 14 : 0);
@@ -1190,6 +1216,18 @@ function updatePlayer(dt) {
   for (const f of flames) {
     f.visible = boosting;
     if (boosting) f.scale.y = 0.7 + Math.random() * 0.7;   // flicker
+  }
+
+  // overheat: the floor drops out — car stalls and sinks through the road,
+  // then the race is settled as a DNF via the results screen.
+  if (p.overheated) {
+    p.overheatT += dt;
+    p.vel.multiplyScalar(Math.exp(-3 * dt));   // grind to a halt
+    p.dropVel -= 30 * dt;                        // gravity
+    p.dropY += p.dropVel * dt;
+    p.group.position.y = p.dropY;               // sink below track level
+    p.body.rotation.x += 0.5 * dt;              // nose pitches down as it falls
+    if (p.overheatT > 1.4 && state === 'racing') showResults();
   }
 
   updateAudio(Math.abs(fwdSpeed), accelerate && state === 'racing');
@@ -1332,6 +1370,11 @@ function updateHUD(fwdSpeed) {
   ui.nitro.textContent = '◆'.repeat(player.nitro) + '◇'.repeat(NITRO_MAX - player.nitro);
   ui.nitro.style.color = player.boostT > 0 ? '#ffb340' : '#38d6ff';
   ui.round.textContent = `ROUND ${champRound}/${CHAMP_ROUNDS}`;
+  const h = player.heat;
+  ui.heatFill.style.width = h + '%';
+  ui.heatFill.style.background = h > HEAT_DANGER ? '#ff3b30' : (h > 55 ? '#ffb340' : '#38d6ff');
+  ui.overheat.style.display =
+    (h > HEAT_DANGER && !player.overheated && state === 'racing') ? 'block' : 'none';
 }
 
 // ---------------------------------------------------------------- adaptive quality
