@@ -88,6 +88,38 @@
               color: #ff3b30; display: none; text-shadow: 0 0 10px rgba(255,59,48,.8);
               animation: heatblink .5s steps(1) infinite; }
   @keyframes heatblink { 50% { opacity: 0; } }
+
+  /* car-select showroom — game.js toggles it plus body.selecting */
+  #carselect { left: 50%; top: 6%; transform: translateX(-50%); text-align: center;
+               background: rgba(10, 14, 24, .72); border-radius: 16px;
+               padding: 18px 38px 20px; display: none; }
+  #carselect h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: 4px; color: #ffd34d; }
+  #carselect .row { display: flex; align-items: center; justify-content: center; gap: 16px; }
+  #carselect .name { font-size: 34px; font-weight: 800; min-width: 300px; }
+  #carselect .selbtn { pointer-events: auto; width: 52px; height: 52px; border-radius: 50%;
+               border: 2px solid rgba(255,255,255,.4); background: rgba(255,255,255,.12);
+               color: #fff; font: 700 22px var(--hud-font); cursor: pointer;
+               touch-action: none; user-select: none; -webkit-user-select: none;
+               -webkit-tap-highlight-color: transparent; }
+  #carselect .selbtn:hover { background: rgba(255,255,255,.28); }
+  #carselect .desc { font-size: 15px; opacity: .85; margin-top: 4px; }
+  #carselect .stats { margin-top: 10px; font-size: 16px; letter-spacing: 3px;
+               color: #38d6ff; line-height: 1.5; }
+  #carselect .stats span { display: inline-block; width: 74px; text-align: right;
+               margin-right: 12px; color: #fff; opacity: .7; font-size: 12px;
+               letter-spacing: 1px; }
+  #carselect .gobtn { pointer-events: auto; margin-top: 16px; padding: 10px 36px;
+               border-radius: 24px; border: 2px solid #ffd34d;
+               background: rgba(255,211,77,.15); color: #ffd34d;
+               font: 800 18px var(--hud-font); letter-spacing: 2px; cursor: pointer;
+               touch-action: none; user-select: none; -webkit-user-select: none;
+               -webkit-tap-highlight-color: transparent; }
+  #carselect .gobtn:hover { background: rgba(255,211,77,.3); }
+  #carselect .hint { margin-top: 10px; font-size: 13px; opacity: .7; }
+  body.touch #carselect .hint { display: none; }
+  body.selecting #raceinfo, body.selecting #speedo, body.selecting #minimap,
+  body.selecting #weather, body.selecting #help,
+  body.selecting #touchui { display: none; }
 </style>
 </head>
 <body>
@@ -122,6 +154,19 @@
   <table id="resTable"></table>
   <table id="champTable"></table>
   <div class="hint" id="resHint">Press <b>Enter</b> to race again</div>
+</div>
+
+<div id="carselect" class="hud">
+  <h1>CHOOSE YOUR CAR</h1>
+  <div class="row">
+    <button class="selbtn" id="selPrev">◀</button>
+    <div class="name" id="selName"></div>
+    <button class="selbtn" id="selNext">▶</button>
+  </div>
+  <div class="desc" id="selDesc"></div>
+  <div class="stats" id="selStats"></div>
+  <div><button class="gobtn" id="selGo">START SEASON</button></div>
+  <div class="hint"><b>←/→</b> browse &nbsp; <b>Enter</b> to race</div>
 </div>
 
 <div id="rotate">

@@ -2,7 +2,7 @@
 // Everything (track, cars, scenery, textures) is generated procedurally at load.
 
 import * as THREE from 'three';
-import { buildCar } from './car.js';
+import { buildCar, CAR_STYLES } from './car.js';
 
 // ---------------------------------------------------------------- constants
 const LAPS = 3;
@@ -147,7 +147,9 @@ function scaleEnv(factor) {
       const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
       for (const m of mats) {
         if (m.isMeshStandardMaterial && envMats.indexOf(m) === -1) {
-          m.userData._baseEnvInt = m.envMapIntensity;
+          // ??= : the cache is invalidated on car-style swaps, and a rebuild must
+          // not mistake an already-scaled intensity for the authored base value
+          m.userData._baseEnvInt ??= m.envMapIntensity;
           envMats.push(m);
         }
       }
@@ -561,9 +563,24 @@ const headingAt = i => Math.atan2(tangents[i].x, tangents[i].z);
 const gridIndex = s => (10 + s * 9) % N;
 const gridLateral = s => (s % 2 === 0 ? -2.9 : 2.9);
 
+// Car selection: the player picks one of CAR_STYLES in the showroom (`select`
+// state). Built cars are cached per style so cycling ←/→ never re-allocates
+// GPU buffers; the last choice persists across visits via localStorage.
+let styleIdx = 0;
+try {
+  styleIdx = clamp(parseInt(localStorage.getItem('vc-carstyle'), 10) || 0, 0, CAR_STYLES.length - 1);
+} catch { /* storage blocked: default to the first style */ }
+
+const playerCarCache = new Map();
+function playerCarFor(id) {
+  if (!playerCarCache.has(id)) playerCarCache.set(id, buildCar(0xd5212e, id));
+  return playerCarCache.get(id);
+}
+
 const player = {
   name: 'You', color: 0xd5212e, isPlayer: true,
-  ...buildCar(0xd5212e),
+  ...playerCarFor(CAR_STYLES[styleIdx].id),
+  stats: CAR_STYLES[styleIdx].stats,
   pos: new THREE.Vector3(), vel: new THREE.Vector3(), heading: 0,
   trackIdx: 0, lateral: 0, crossings: 0, passedHalf: false,
   progress: 0, lap: 1, finished: false, finishTime: 0, champPoints: 0,
@@ -579,7 +596,8 @@ const ais = [];
 for (let i = 0; i < AI_COUNT; i++) {
   const car = {
     name: aiNames[i], color: aiColors[i], isPlayer: false,
-    ...buildCar(aiColors[i]),
+    // spread the styles across the AI grid (cosmetic — AI physics ignores stats)
+    ...buildCar(aiColors[i], CAR_STYLES[(i + 1) % CAR_STYLES.length].id),
     u0: 0, traveled: 0, speed: 0, lane: 0, lanePhase: Math.random() * 6.28,
     skill: 0.88 + i * 0.035,            // back of grid = fastest, for drama
     progress: 0, lap: 1, finished: false, finishTime: 0, champPoints: 0, wheelSpin: 0,
@@ -716,7 +734,6 @@ const flames = [];
     f.rotation.x = -Math.PI / 2;       // apex points backwards
     f.position.set(sx, 0.55, -2.5);
     f.visible = false;
-    player.body.add(f);
     flames.push(f);
   }
 }
@@ -732,8 +749,41 @@ for (const sx of [-0.62, 0.62]) {
   beam.position.set(sx, 0.7, 2.4);
   beam.target.position.set(sx, 0.0, 24);
   beam.visible = false;
-  player.group.add(beam, beam.target);
   playerBeams.push(beam);
+}
+
+// The flames and beams outlive style swaps: whenever the player car is rebuilt,
+// re-hang them on the new body/group (Object3D.add reparents automatically).
+function attachPlayerRig() {
+  for (const f of flames) player.body.add(f);
+  for (const beam of playerBeams) player.group.add(beam, beam.target);
+}
+attachPlayerRig();
+
+// Swap the player's car for another style (showroom ←/→). The cached build is
+// re-wired into the same player object, so all race state carries over untouched.
+function setPlayerStyle(idx) {
+  styleIdx = ((idx % CAR_STYLES.length) + CAR_STYLES.length) % CAR_STYLES.length;
+  const st = CAR_STYLES[styleIdx];
+  // an overheat may have left the old floor pan loose in the scene: reclaim it
+  if (player.floorDropped) {
+    player.body.add(player.floor);
+    player.floor.position.copy(player.floor.userData.home);
+    player.floor.rotation.set(0, 0, 0);
+    player.floorDropped = false;
+  }
+  scene.remove(player.group);
+  Object.assign(player, playerCarFor(st.id));
+  player.stats = st.stats;
+  scene.add(player.group);
+  attachPlayerRig();
+  player.group.position.copy(player.pos);
+  player.group.rotation.set(0, player.heading, 0);
+  // fold the new car's materials into the weather env cache and lamp state
+  envMats = null;
+  scaleEnv(weather.envInt);
+  setHeadlights(weather.night);
+  updateSelectUI();
 }
 
 function setHeadlights(on) {
@@ -864,6 +914,11 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR' && state === 'racing') resetPlayer();
   if (e.code === 'Enter' && state === 'finished') nextRaceOrSeason();
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') fireNitro();
+  if (state === 'select') {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') setPlayerStyle(styleIdx - 1);
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') setPlayerStyle(styleIdx + 1);
+    if (e.code === 'Enter') confirmSelect();
+  }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 // iOS only unlocks audio on the release half of a tap, so retry there too
@@ -1016,7 +1071,7 @@ function blip(freq0, freq1, dur, type = 'sawtooth', vol = 0.06) {
 }
 
 // ---------------------------------------------------------------- race state
-let state = 'countdown';   // countdown | racing | finished
+let state = 'countdown';   // select | countdown | racing | finished
 let countdownT = 0;
 let raceStart = 0;
 let finishOrder = [];
@@ -1048,7 +1103,24 @@ const ui = {
   wrong: document.getElementById('wrong'),
   heatFill: document.getElementById('heatFill'),
   overheat: document.getElementById('overheat'),
+  carselect: document.getElementById('carselect'),
+  selName: document.getElementById('selName'),
+  selDesc: document.getElementById('selDesc'),
+  selStats: document.getElementById('selStats'),
 };
+
+// Showroom ◀/▶/START buttons work for both touch and mouse.
+for (const [id, fn] of [
+  ['selPrev', () => setPlayerStyle(styleIdx - 1)],
+  ['selNext', () => setPlayerStyle(styleIdx + 1)],
+  ['selGo', () => confirmSelect()],
+]) {
+  document.getElementById(id).addEventListener('pointerdown', e => {
+    e.preventDefault();
+    initAudio();
+    if (state === 'select') fn();
+  });
+}
 
 function fmtTime(t) {
   if (!t || t < 0) return '--:--.---';
@@ -1080,14 +1152,72 @@ function startChampionship() {
 }
 
 // The single "continue" entry point used by the Enter key and touch tap on the
-// results screen: advance to the next round, or roll into a new season.
+// results screen: advance to the next round, or back to the showroom for a new season.
 function nextRaceOrSeason() {
   if (champRound >= CHAMP_ROUNDS) {
-    startChampionship();
+    enterCarSelect();
   } else {
     champRound++;
     startRace();
   }
+}
+
+// ---------------------------------------------------------------- car select
+// The showroom: cars sit on the grid, the camera orbits the player's slot, and
+// ←/→ (or the ◀ ▶ buttons) swap the body via setPlayerStyle. Entered on load
+// and again after each completed season.
+let selectT = 0;
+
+function enterCarSelect() {
+  state = 'select';
+  selectT = 0;
+  placeOnGrid();
+  resetItems();
+  finishOrder = [];
+  ui.results.style.display = 'none';
+  ui.count.textContent = '';
+  document.body.classList.add('selecting');
+  ui.carselect.style.display = 'block';
+  updateSelectUI();
+}
+
+function confirmSelect() {
+  if (state !== 'select') return;
+  try { localStorage.setItem('vc-carstyle', String(styleIdx)); } catch { /* fine */ }
+  document.body.classList.remove('selecting');
+  ui.carselect.style.display = 'none';
+  camPos.copy(camera.position);   // hand the chase-cam lerp a sane starting point
+  startChampionship();
+}
+
+// Multiplier → 1..5 pips, centred on 3 so baseline 1.0 reads as an average car.
+const statPips = v => {
+  const n = clamp(Math.round(3 + (v - 1) * 8), 1, 5);
+  return '▮'.repeat(n) + '▯'.repeat(5 - n);
+};
+
+function updateSelectUI() {
+  const st = CAR_STYLES[styleIdx];
+  ui.selName.textContent = st.name;
+  ui.selDesc.textContent = st.desc;
+  ui.selStats.innerHTML =
+    `<div><span>SPEED</span>${statPips(st.stats.topSpeed)}</div>` +
+    `<div><span>ACCEL</span>${statPips(st.stats.accel)}</div>` +
+    `<div><span>GRIP</span>${statPips(st.stats.grip)}</div>`;
+}
+
+// Slow orbit around the player's grid slot while selecting.
+function updateSelect(dt) {
+  selectT += dt;
+  const c = player.pos;
+  const a = selectT * 0.45;
+  camera.position.set(c.x + Math.sin(a) * 7.5, c.y + 2.6, c.z + Math.cos(a) * 7.5);
+  // aim above the car so it frames in the lower third, clear of the overlay panel
+  camera.lookAt(c.x, c.y + 1.9, c.z);
+  camera.fov = vFovForAspect(52, camera.aspect);
+  camera.updateProjectionMatrix();
+  sun.position.copy(c).add(SUN_OFFSET);   // keep the shadow frustum on the car
+  sun.target.position.copy(c);
 }
 
 function finishCar(car) {
@@ -1154,6 +1284,7 @@ const _tmp = new THREE.Vector3();
 
 function updatePlayer(dt) {
   const p = player;
+  const s = p.stats;   // per-style multipliers (see CAR_STYLES)
   _fwd.set(Math.sin(p.heading), 0, Math.cos(p.heading));
 
   const accelerate = keys.KeyW || keys.ArrowUp;
@@ -1184,28 +1315,29 @@ function updatePlayer(dt) {
   p.slickT = Math.max(0, p.slickT - dt);
   const boosting = p.boostT > 0 && state === 'racing' && !p.finished;
   // engine temperature: climbs while boosting, dissipates otherwise
-  if (boosting) p.heat = Math.min(HEAT_MAX, p.heat + HEAT_GAIN * dt);
+  if (boosting) p.heat = Math.min(HEAT_MAX, p.heat + HEAT_GAIN * s.heat * dt);
   else if (state !== 'countdown') p.heat = Math.max(0, p.heat - HEAT_COOL * dt);
   if (p.heat >= HEAT_MAX && !p.overheated && state === 'racing' && !p.finished) overheat();
   let accel = 0;
   if (state === 'racing' && !p.finished && !p.overheated) {
     if (accelerate || boosting) {
-      const headroom = clamp(1 - Math.max(fwdSpeed, 0) / PLAYER_MAX_SPEED, 0, 1);
-      accel = (onTrack ? 17 : 7) * headroom + (boosting ? 14 : 0);
+      const headroom = clamp(1 - Math.max(fwdSpeed, 0) / (PLAYER_MAX_SPEED * s.topSpeed), 0, 1);
+      const engine = onTrack ? 17 * s.accel : Math.min(7 * s.offroad, 17 * s.accel);
+      accel = engine * headroom + (boosting ? 14 : 0);
     }
     if (brake) accel = fwdSpeed > 0.8 ? -30 : (fwdSpeed > -13 ? -9 : 0);   // brake, then reverse
     if (p.slickT > 0) accel *= 0.35;   // wheels can't bite on oil
   }
   fwdSpeed += accel * dt;
-  if (boosting) fwdSpeed = Math.min(fwdSpeed, NITRO_TOP_SPEED);
+  if (boosting) fwdSpeed = Math.min(fwdSpeed, NITRO_TOP_SPEED * s.topSpeed);
 
   // resistance: rolling + aero drag, plus heavy grass drag off-track
-  fwdSpeed -= fwdSpeed * (0.10 + (onTrack ? 0 : 1.4)) * dt;
+  fwdSpeed -= fwdSpeed * (0.10 + (onTrack ? 0 : 1.4 / s.offroad)) * dt;
   fwdSpeed -= Math.sign(fwdSpeed) * Math.min(Math.abs(fwdSpeed), 0.9 * dt);
 
   // lateral grip (low while handbraking → drift; near zero on oil)
   // wet weather lowers grip (looser car); oil keeps its own fixed value.
-  const grip = p.slickT > 0 ? 1.0 : (handbrake ? 1.6 : (onTrack ? 7.5 : 3.2)) * weather.gripMul;
+  const grip = p.slickT > 0 ? 1.0 : (handbrake ? 1.6 : (onTrack ? 7.5 * s.grip : 3.2)) * weather.gripMul;
   _lat.multiplyScalar(Math.exp(-grip * dt));
 
   p.vel.copy(_fwd).multiplyScalar(fwdSpeed).add(_lat);
@@ -1454,6 +1586,13 @@ function frame(t) {
   prevT = t;
   checkPerformance(rawDt);
 
+  if (state === 'select') {
+    updateSelect(dt);
+    updateItems(dt);   // keep pickups spinning behind the showroom car
+    renderer.render(scene, camera);
+    return;
+  }
+
   if (state === 'countdown') {
     // hold the countdown while the rotate-your-phone overlay is up (touch + portrait)
     if (!(touchUI && portraitMQ.matches)) countdownT -= dt;
@@ -1480,16 +1619,19 @@ function frame(t) {
   renderer.render(scene, camera);
 }
 
-startChampionship();
+enterCarSelect();
 requestAnimationFrame(frame);
 
 // Test/debug handle (used by the headless smoke test; harmless in normal play).
 window.__vc = {
   player, ais, entrants, samples, keys, N, trackLen,
   pickups, slicks, cones,
+  carStyles: CAR_STYLES,
   get state() { return state; },
   get weather() { return weather.label; },
   get champRound() { return champRound; },
+  get styleIdx() { return styleIdx; },
   restart: () => startRace(),
   nextRaceOrSeason, startChampionship,
+  setPlayerStyle, confirmSelect,
 };
