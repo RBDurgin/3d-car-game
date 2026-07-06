@@ -236,6 +236,9 @@ function cometBody(body, { paint, dark, glass }) {
 // Selectable styles. `stats` are multipliers applied to the player's physics in
 // game.js (baseline 1.0); the AI ignore them, so on AI cars styles are cosmetic.
 // `lamps` gives head/tail light positions (mirrored across x) per silhouette.
+// `floor` overrides the underbody pan's [width, length, y] where the default slab
+// would poke out of the silhouette (raised or rounded bodies); the pan must stay
+// hidden inside the body until game.js's overheat FX tears it off.
 export const CAR_STYLES = [
   {
     id: 'viper', name: 'VIPER GT', desc: 'Balanced all-rounder',
@@ -259,12 +262,14 @@ export const CAR_STYLES = [
     id: 'dune', name: 'DUNE RUNNER', desc: 'Grass barely slows it',
     stats: { topSpeed: 0.9, accel: 1.0, grip: 0.95, heat: 1.0, offroad: 2.2 },
     lamps: { head: [0.55, 1.08, 1.98], tail: [0.6, 1.0, -1.82] },
+    floor: [1.5, 2.9, 0.6],   // tucked up against the raised tub
     build: duneBody,
   },
   {
     id: 'comet', name: 'COMET', desc: 'Blistering pace, cool-running nitro',
     stats: { topSpeed: 1.12, accel: 0.92, grip: 0.9, heat: 0.6, offroad: 1.0 },
     lamps: { head: [0.28, 0.62, 1.9], tail: [0.3, 0.78, -1.9] },
+    floor: [0.95, 2.7, 0.25],   // narrow strip shadowed by the round fuselage
     build: cometBody,
   },
 ];
@@ -292,8 +297,9 @@ export function buildCar(bodyColor, styleId = 'viper') {
 
   // Underbody floor pan: normally hidden beneath the car, but in game.js's
   // engine-overheat animation it detaches and clatters onto the road.
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 3.8), dark);
-  floor.position.set(0, 0.12, -0.05);
+  const [fw, fd, fy] = style.floor ?? [1.7, 3.8, 0.12];
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(fw, 0.1, fd), dark);
+  floor.position.set(0, fy, -0.05);
   floor.userData.home = floor.position.clone();
   body.add(floor);
 
