@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------- cars
 // Procedural car builder, factored out of game.js so it can also be rendered in
 // isolation by the dev preview harness (tools/preview.html). buildCar() returns
-// { group, body, wheels, frontPivots, lightMat, tailMat }; the game animates body
+// { group, body, wheels, frontPivots, lightMat, tailMat, floor }; the game animates body
 // roll/pitch, wheel spin (tyre radius 0.42) and front-wheel steering against that
 // contract, and boosts lightMat/tailMat emissive for night headlights.
 import * as THREE from 'three';
@@ -53,6 +53,13 @@ export function buildCar(bodyColor) {
   skirtL.position.set(-0.92, 0.28, 0);
   const skirtR = skirtL.clone(); skirtR.position.x = 0.92;
   body.add(sill, upper, hood, splitter, skirtL, skirtR);
+
+  // Underbody floor pan: normally hidden beneath the car, but in game.js's
+  // engine-overheat animation it detaches and clatters onto the road.
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 3.8), dark);
+  floor.position.set(0, 0.12, -0.05);
+  floor.userData.home = floor.position.clone();
+  body.add(floor);
 
   // Greenhouse: a low paint roof with a tinted glass canopy wrapping the cabin.
   const roof = new THREE.Mesh(taperedBox(1.1, 0.34, 1.45, 0.78, 0.78), paint);
@@ -113,5 +120,5 @@ export function buildCar(bodyColor) {
   }
 
   group.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  return { group, body, wheels, frontPivots, lightMat, tailMat };
+  return { group, body, wheels, frontPivots, lightMat, tailMat, floor };
 }

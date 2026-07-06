@@ -16,7 +16,8 @@ const NITRO_TOP_SPEED = 70;   // m/s while boosting
 const HEAT_MAX = 100;         // engine temperature ceiling → overheat
 const HEAT_GAIN = 19;         // °/sec while boosting (1 charge ≈ 50, 2 ≈ 99)
 const HEAT_COOL = 16;         // °/sec cooling when off-boost
-const HEAT_DANGER = 90;       // flash the manifold warning above this
+const HEAT_WARN = 75;         // flash the manifold warning above this
+const HEAT_DANGER = 90;       // bar turns red above this
 
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
@@ -568,7 +569,7 @@ const player = {
   progress: 0, lap: 1, finished: false, finishTime: 0, champPoints: 0,
   lapStart: 0, lastLap: 0, bestLap: 0, wheelSpin: 0, steerVis: 0,
   nitro: 0, boostT: 0, slickT: 0, slickSpin: 0,
-  heat: 0, overheated: false, overheatT: 0, dropVel: 0, dropY: 0,
+  heat: 0, overheated: false, overheatT: 0, floorDropped: false,
 };
 scene.add(player.group);
 
@@ -756,7 +757,13 @@ function resetItems() {
   }
   player.nitro = 0; player.boostT = 0; player.slickT = 0;
   player.heat = 0; player.overheated = false; player.overheatT = 0;
-  player.dropVel = 0; player.dropY = 0; player.group.position.y = 0;
+  if (player.floorDropped) {           // re-attach the floor pan torn off last race
+    player.body.add(player.floor);
+    player.floor.position.copy(player.floor.userData.home);
+    player.floor.rotation.set(0, 0, 0);
+    player.floorDropped = false;
+  }
+  player.body.position.y = 0;
   for (const f of flames) f.visible = false;
 }
 
@@ -871,14 +878,54 @@ function fireNitro() {
   }
 }
 
-// Engine cooks itself: cut power, kill the boost, and kick off the floor-drop
-// animation handled in updatePlayer(). The race ends as a DNF once the car settles.
+// Engine cooks itself: cut power, kill the boost, and tear the floor pan off so it
+// clatters onto the road. The race ends as a DNF once the car settles (updatePlayer).
+const _wp = new THREE.Vector3(), _wq = new THREE.Quaternion();
+const floorVel = new THREE.Vector3(), floorSpin = new THREE.Vector3();
+
 function overheat() {
   player.overheated = true;
   player.overheatT = 0;
   player.boostT = 0;
   for (const f of flames) f.visible = false;
+  dropFloorboard();
   blip(90, 40, 1.2, 'sawtooth', 0.12);   // low, dying-engine rumble
+}
+
+// Detach the floor pan into world space and fling it down-and-back from under the
+// car, tumbling, so it drops onto the road behind the stalling car.
+function dropFloorboard() {
+  const fl = player.floor;
+  if (!fl) return;               // older cached car.js without a floor pan: skip the FX
+  fl.getWorldPosition(_wp);
+  fl.getWorldQuaternion(_wq);
+  scene.add(fl);                 // reparent to the scene, unchanged visually
+  fl.position.copy(_wp);
+  fl.quaternion.copy(_wq);
+  _wp.set(Math.sin(player.heading), 0, Math.cos(player.heading));   // car forward
+  floorVel.copy(_wp).multiplyScalar(-4).setY(2.0);                  // out the back, popped up
+  floorSpin.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 8);
+  player.floorDropped = true;
+  blip(220, 90, 0.4, 'square', 0.06);   // metallic clatter
+}
+
+function updateFloorboard(dt) {
+  if (!player.floorDropped) return;
+  const fl = player.floor;
+  floorVel.y -= 26 * dt;                 // gravity
+  fl.position.addScaledVector(floorVel, dt);
+  if (fl.position.y <= 0.05) {           // hit the road: bounce, slow, lie flat
+    fl.position.y = 0.05;
+    if (floorVel.y < 0) floorVel.y *= -0.35;
+    floorVel.x *= 0.55; floorVel.z *= 0.55;
+    floorSpin.multiplyScalar(0.45);
+    fl.rotation.x = lerp(fl.rotation.x, 0, 1 - Math.exp(-6 * dt));
+    fl.rotation.z = lerp(fl.rotation.z, 0, 1 - Math.exp(-6 * dt));
+  } else {
+    fl.rotation.x += floorSpin.x * dt;
+    fl.rotation.z += floorSpin.z * dt;
+  }
+  fl.rotation.y += floorSpin.y * dt;
 }
 
 // touch controls: buttons live in index.html (#touchui) and feed the same `keys`
@@ -1218,16 +1265,14 @@ function updatePlayer(dt) {
     if (boosting) f.scale.y = 0.7 + Math.random() * 0.7;   // flicker
   }
 
-  // overheat: the floor drops out — car stalls and sinks through the road,
-  // then the race is settled as a DNF via the results screen.
+  // overheat: the floor pan tears off and clatters onto the road while the car
+  // stalls and sags onto its frame, then the race settles as a DNF.
   if (p.overheated) {
     p.overheatT += dt;
-    p.vel.multiplyScalar(Math.exp(-3 * dt));   // grind to a halt
-    p.dropVel -= 30 * dt;                        // gravity
-    p.dropY += p.dropVel * dt;
-    p.group.position.y = p.dropY;               // sink below track level
-    p.body.rotation.x += 0.5 * dt;              // nose pitches down as it falls
-    if (p.overheatT > 1.4 && state === 'racing') showResults();
+    p.vel.multiplyScalar(Math.exp(-3.5 * dt));                       // grind to a halt
+    updateFloorboard(dt);                                            // detached pan tumbles to the road
+    p.body.position.y = lerp(p.body.position.y, -0.12, 1 - Math.exp(-5 * dt));  // sag onto frame
+    if (p.overheatT > 1.6 && state === 'racing') showResults();
   }
 
   updateAudio(Math.abs(fwdSpeed), accelerate && state === 'racing');
@@ -1374,7 +1419,7 @@ function updateHUD(fwdSpeed) {
   ui.heatFill.style.width = h + '%';
   ui.heatFill.style.background = h > HEAT_DANGER ? '#ff3b30' : (h > 55 ? '#ffb340' : '#38d6ff');
   ui.overheat.style.display =
-    (h > HEAT_DANGER && !player.overheated && state === 'racing') ? 'block' : 'none';
+    (h > HEAT_WARN && !player.overheated && state === 'racing') ? 'block' : 'none';
 }
 
 // ---------------------------------------------------------------- adaptive quality
