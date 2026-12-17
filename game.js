@@ -354,7 +354,7 @@ const aiSpeedTable = new Float32Array(N);
 }
 
 // ---------------------------------------------------------------- scenery
-{
+function buildGround() {
   const grassTex = canvasTexture(128, 128, (ctx, w, h) => {
     ctx.fillStyle = '#4e8a3c'; ctx.fillRect(0, 0, w, h);
     for (let i = 0; i < 900; i++) {
@@ -371,9 +371,10 @@ const aiSpeedTable = new Float32Array(N);
   ground.receiveShadow = true;
   scene.add(ground);
 }
+buildGround();
 
 // Trees (instanced), kept clear of the road.
-{
+function buildTrees() {
   const trunkGeo = new THREE.CylinderGeometry(0.5, 0.7, 5, 6);
   const leafGeo = new THREE.ConeGeometry(4, 11, 7);
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 1 });
@@ -403,9 +404,10 @@ const aiSpeedTable = new Float32Array(N);
   trunks.count = leaves.count = placed;
   scene.add(trunks, leaves);
 }
+buildTrees();
 
 // Distant mountains + a few clouds.
-{
+function buildSkyline() {
   const mat = new THREE.MeshStandardMaterial({ color: 0x7e8ba0, roughness: 1, flatShading: true });
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2 + Math.random() * 0.3;
@@ -429,9 +431,10 @@ const aiSpeedTable = new Float32Array(N);
     scene.add(cl);
   }
 }
+buildSkyline();
 
 // Grandstand by the start line.
-{
+function buildGrandstand() {
   const side = samples[0].clone().addScaledVector(lefts[0], ROAD_HALF + 16);
   const stand = new THREE.Group();
   for (let row = 0; row < 4; row++) {
@@ -467,10 +470,11 @@ const aiSpeedTable = new Float32Array(N);
   stand.rotation.y = Math.atan2(tangents[0].x, tangents[0].z) + Math.PI / 2;
   scene.add(stand);
 }
+buildGrandstand();
 
 // Sponsor billboards along the straights. CDA ("Charles' Discount Auto") is
 // the main sponsor, so it shows up twice as often as the filler brands.
-{
+function buildBillboards() {
   const sponsorTextures = [
     // CDA — classic white design
     canvasTexture(512, 256, (ctx, w, h) => {
@@ -558,6 +562,7 @@ const aiSpeedTable = new Float32Array(N);
     made++;
   }
 }
+buildBillboards();
 
 // Heading convention: h = 0 faces +Z, forward = (sin h, 0, cos h).
 const headingAt = i => Math.atan2(tangents[i].x, tangents[i].z);
