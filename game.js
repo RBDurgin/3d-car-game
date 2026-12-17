@@ -203,6 +203,7 @@ function placeOnGrid() {
     } else {
       car.u0 = i / N;
       car.traveled = 0;
+      car.wobble = 0;
       car.speed = 0;
       car.lane = lat;
     }
@@ -700,10 +701,24 @@ function updatePlayer(dt) {
     _tmp.y = 0;
     const d = _tmp.length();
     if (d > 0.01 && d < 3.1) {
-      _tmp.normalize();
+      _tmp.normalize();   // points from the AI toward the player
       p.pos.addScaledVector(_tmp, 3.1 - d);
       p.vel.addScaledVector(_tmp, 4);
       p.vel.multiplyScalar(0.97);
+
+      // Newton's third law: AI cars follow the spline, so feed the hit back as a
+      // lateral lane shove, a speed change along the track, and a yaw wobble.
+      if (state === 'racing') {
+      const r = ai.group.rotation.y;
+      const fx = Math.sin(r), fz = Math.cos(r);                    // AI forward
+      const closing = Math.max(0, -((p.vel.x - fx * ai.speed) * _tmp.x + (p.vel.z - fz * ai.speed) * _tmp.z));
+      const push = clamp(closing * 0.12 + 0.4, 0, 3);
+      const side = -(_tmp.x * Math.cos(r) - _tmp.z * Math.sin(r));  // AI-left component of the shove
+      ai.lane = clamp(ai.lane + side * push, -(ROAD_HALF - 1.6), ROAD_HALF - 1.6);
+      const along = _tmp.x * fx + _tmp.z * fz;                      // >0: player is ahead of the AI
+      ai.speed = Math.max(0, ai.speed - along * push * 2.5);        // shunted forward / braked by a nose
+      ai.wobble = clamp((ai.wobble || 0) + side * push * 0.08, -0.35, 0.35);
+      }
     }
   }
 
@@ -794,7 +809,8 @@ function updateAI(ai, dt) {
     0,
     sa.z + (sb.z - sa.z) * frac - _aiTan.x * ai.lane,
   );
-  ai.group.rotation.y = Math.atan2(_aiTan.x, _aiTan.z);
+  ai.wobble = (ai.wobble || 0) * Math.exp(-3.5 * dt);   // yaw kicked by a bump settles out
+  ai.group.rotation.y = Math.atan2(_aiTan.x, _aiTan.z) + ai.wobble;
   ai.wheelSpin += ai.speed * dt / 0.42;
   for (const w of ai.wheels) w.children.forEach(c => c.rotation.x = ai.wheelSpin);
 }
