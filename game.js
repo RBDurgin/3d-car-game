@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { buildCar, CAR_STYLES, preloadCarModels } from './car.js';
+import { initAudio, updateAudio, blip, toggleMute } from './audio.js';
 
 // Optional glTF body overrides (CAR_STYLES[].model); a no-op when none are declared.
 await preloadCarModels();
@@ -918,7 +919,7 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   initAudio();
   if (e.code === 'KeyC') cameraMode = (cameraMode + 1) % 3;
-  if (e.code === 'KeyM') muted = !muted;
+  if (e.code === 'KeyM') toggleMute();
   if (e.code === 'KeyR' && state === 'racing') resetPlayer();
   if (e.code === 'Enter' && state === 'finished') nextRaceOrSeason();
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') fireNitro();
@@ -1021,61 +1022,6 @@ function resetPlayer() {
   player.pos.copy(samples[i]);
   player.vel.set(0, 0, 0);
   player.heading = headingAt(i);
-}
-
-// ---------------------------------------------------------------- audio
-let audioCtx = null, engineOsc = null, engineOsc2 = null, engineGain = null, muted = false;
-function initAudio() {
-  // iOS can create the context in the 'suspended' state (pointerdown doesn't
-  // always count as an audio-unlocking gesture), so retry resume() on every
-  // gesture until it's actually running instead of bailing after creation
-  if (audioCtx) {
-    if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
-    return;
-  }
-  try {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    engineGain = audioCtx.createGain();
-    engineGain.gain.value = 0;
-    const filter = audioCtx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 900;
-    engineOsc = audioCtx.createOscillator();
-    engineOsc.type = 'sawtooth';
-    engineOsc2 = audioCtx.createOscillator();
-    engineOsc2.type = 'square';
-    engineOsc.connect(filter);
-    engineOsc2.connect(filter);
-    filter.connect(engineGain);
-    engineGain.connect(audioCtx.destination);
-    engineOsc.start();
-    engineOsc2.start();
-    if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
-  } catch { /* audio unavailable; play silently */ }
-}
-function updateAudio(speed, throttle) {
-  if (!audioCtx || !engineOsc) return;
-  const ratio = clamp(speed / PLAYER_MAX_SPEED, 0, 1);
-  const rpm = 55 + ratio * 195 + (throttle ? 12 : 0);
-  engineOsc.frequency.setTargetAtTime(rpm, audioCtx.currentTime, 0.05);
-  engineOsc2.frequency.setTargetAtTime(rpm * 0.5, audioCtx.currentTime, 0.05);
-  const vol = muted || state === 'finished' ? 0 : 0.025 + ratio * 0.04 + (throttle ? 0.015 : 0);
-  engineGain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.08);
-}
-// One-shot effect: a pitch sweep with a fast decay (pickups, nitro, cone hits).
-function blip(freq0, freq1, dur, type = 'sawtooth', vol = 0.06) {
-  if (!audioCtx || muted) return;
-  const osc = audioCtx.createOscillator();
-  const g = audioCtx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq0, audioCtx.currentTime);
-  osc.frequency.exponentialRampToValueAtTime(freq1, audioCtx.currentTime + dur);
-  g.gain.setValueAtTime(vol, audioCtx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-  osc.connect(g);
-  g.connect(audioCtx.destination);
-  osc.start();
-  osc.stop(audioCtx.currentTime + dur);
 }
 
 // ---------------------------------------------------------------- race state
@@ -1415,7 +1361,7 @@ function updatePlayer(dt) {
     if (p.overheatT > 1.6 && state === 'racing') showResults();
   }
 
-  updateAudio(Math.abs(fwdSpeed), accelerate && state === 'racing');
+  updateAudio(clamp(Math.abs(fwdSpeed) / PLAYER_MAX_SPEED, 0, 1), accelerate && state === 'racing', state === 'finished');
   return fwdSpeed;
 }
 
