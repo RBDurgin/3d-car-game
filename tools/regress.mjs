@@ -7,7 +7,7 @@
 //   node tools/regress.mjs --quick    skip the full-race scenario (3 laps on autopilot, ~20 s)
 //   node tools/regress.mjs --only=NAME[,NAME]   run just those scenarios
 //
-// GOLDEN=golden.ci.json picks another golden file (renders differ per Chromium/SwiftShader build).
+// GOLDEN=<file> picks another golden if renders ever diverge per Chromium/SwiftShader build.
 // Starts its own `python3 -m http.server` on :8517 when nothing is serving there.
 // Outputs: tools/regress-out/<scenario>.png (latest renders, for eyeballing).
 import puppeteer from 'puppeteer';
@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 
 const BASE = process.env.BASE || 'http://localhost:8517';
-const GOLDEN = new URL('./' + (process.env.GOLDEN || 'golden.json'), import.meta.url);   // CI uses golden.ci.json
+const GOLDEN = new URL('./' + (process.env.GOLDEN || 'golden.json'), import.meta.url);
 const OUT = new URL('./regress-out/', import.meta.url);
 const argv = process.argv.slice(2);
 const UPDATE = argv.includes('--update');
@@ -333,7 +333,8 @@ for (const name of names) {
   });
   const png = Buffer.from(b64, 'base64');
   writeFileSync(new URL(`${name}.png`, OUT), png);
-  const hud = await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').trim());
+  // "GO!" is cleared by a real setTimeout, so it races the fake clock: strip it
+  const hud = await page.evaluate(() => document.body.innerText.replace(/\bGO!/g, '').replace(/\s+/g, ' ').trim());
   result[name] = { checkpoints: Object.fromEntries(checkpoints), hud, grid: await colourGrid(browser, png), errors };
 
   if (errors.length) failures.push(`${name}: runtime errors:\n    ${errors.join('\n    ')}`);

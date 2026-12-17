@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       update_golden:
-        description: "Re-record tools/golden.ci.json and upload it as an artifact (does not fail on diffs)"
+        description: "Re-record tools/golden.json and upload it as an artifact (does not fail on diffs)"
         type: boolean
         default: false
 
@@ -19,7 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      GOLDEN: golden.ci.json
       PUPPETEER_SKIP_DOWNLOAD: "1"   # browser is installed explicitly below
     steps:
       - uses: actions/checkout@v4
@@ -55,5 +54,5 @@ jobs:
           name: regress-output
           path: |
             tools/regress-out/
-            tools/golden.ci.json
+            tools/golden.json
           if-no-files-found: ignore
