@@ -211,9 +211,8 @@ function placeOnGrid() {
 }
 
 // ---------------------------------------------------------------- powerups & hazards
-// Like everything else, items live in track coordinates: a sample index plus
-// a lateral offset. Nitro pickups grant boost charges (Shift to fire), oil
-// slicks kill grip, and cone clusters at corner edges are knockable clutter.
+// Layout and per-frame logic live in items.js; the player rig (flames, headlights)
+// and car-style swapping stay here because they reach into player/entrants state.
 
 const items = createItems({ scene, canvasTexture, blip, NITRO_MAX });
 const { pickups, slicks, cones } = items;

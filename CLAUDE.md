@@ -17,7 +17,7 @@ python3 -m http.server 8517
 
 Use port **8517** (or another uncommon port). Popular ports like 8000/8080/3000 may already be taken by an app on the host when working inside a dev container, and the browser then hangs on the wrong app.
 
-There is no lint or test command. `node --check game.js car.js` catches syntax errors. To verify behavior, run the server and check the game in a browser. `window.__vc` (defined at the bottom of `game.js`) exposes `player`, `ais`, `entrants`, `samples`, `keys`, `N`, `trackLen`, `pickups`/`slicks`/`cones`, live getters (`state`, `weather`, `champRound`, `styleIdx`) and drivers (`confirmSelect`, `setPlayerStyle`, `restart`, `nextRaceOrSeason`, `startChampionship`) for console-driven or headless smoke testing. The game boots into the `select` showroom, so a headless driver must call `__vc.confirmSelect()` before a race starts.
+There is no lint or test command. `node --check *.js` catches syntax errors (skip `three.module.js`). To verify behavior, run the server and check the game in a browser. `window.__vc` (defined at the bottom of `game.js`) exposes `player`, `ais`, `entrants`, `samples`, `keys`, `N`, `trackLen`, `pickups`/`slicks`/`cones`, live getters (`state`, `weather`, `champRound`, `styleIdx`) and drivers (`confirmSelect`, `setPlayerStyle`, `restart`, `nextRaceOrSeason`, `startChampionship`) for console-driven or headless smoke testing. The game boots into the `select` showroom, so a headless driver must call `__vc.confirmSelect()` before a race starts.
 
 **Dev-only harness (gitignored, not shipped):** `tools/` holds a puppeteer + SwiftShader setup for rendering headlessly (puppeteer is installed in the parent `/workspace/node_modules`). Run these with the server up:
 - `node tools/regress.mjs` is the regression suite to run before/after any refactor: seeded RNG + fake 60 Hz clock, scripted drives for every weather x car style, items, overheat and a full 3-lap autopilot race, compared against `tools/golden.json` (~1 min; `--quick` skips the full race, `--update` re-records; starts its own server on :8517 if none is up)
@@ -32,7 +32,15 @@ Deployment is Vercel as-is (no build command, no output directory). `vercel.json
 
 ## Architecture
 
-`game.js` (~1600 lines) holds the game logic as one ES module. It's organized into `// ---- section` banners that run top to bottom at load: constants, renderer, lighting, weather, helpers, track, scenery, powerups & hazards, input, audio, race state, car select, player physics, AI, camera, minimap, HUD, adaptive quality, main loop. `car.js` is the procedural car builder. It was split out so `tools/preview.html` can render cars without running the game. `index.html` holds the HUD DOM/CSS, a global error handler, a WebGL availability check, and the import map.
+`game.js` (~1000 lines) is the entry module: it owns the renderer, camera, lighting, HUD, input, race state, car select, player physics, AI, minimap, adaptive quality and the main loop, organized into `// ---- section` banners that run top to bottom at load. The pieces with clean seams live in their own modules:
+- `track.js`: the spline, `samples`/`tangents`/`lefts`, `N`, `ROAD_HALF`, `trackLen`, `aiSpeedTable` and `nearestIndex()`. Pure data and math, no scene.
+- `scenery.js`: `buildScenery({ scene, canvasTexture, noise })` builds the road, start line, ground, trees, skyline, grandstand and billboards, in a fixed order.
+- `weather.js`: `WEATHER_PRESETS`, `PRESET_NAMES` and `createWeather(deps)`, a controller with `current`, `apply(name)`, `updateRain(dt)` and `refreshEnv()`. `game.js` holds it as `wx`.
+- `items.js`: `createItems(deps)` lays out pickups, slicks and cones, and returns `{ pickups, slicks, cones, reset(), update(dt, player, ais, racing) }`.
+- `audio.js`: WebAudio engine drone and `blip()` effects (`initAudio`, `updateAudio`, `toggleMute`).
+- `car.js` is the procedural car builder (styles, wheels, glTF overrides, `buildCar`); `car-kit.js` holds its geometry toolkit (`makeLoft`, `patch`, `stick`, `Kit`, primitives). They were split out of `game.js` so `tools/preview.html` can render cars without running the game.
+
+Modules that need the renderer or scene take them as injected `deps` rather than importing them, and mutable shared state (`state`, `styleIdx`, `weatherIdx`) stays in `game.js`. Module load order matters: scenery, weather and items consume `Math.random` at creation, so keep the call order in `game.js` (the regression suite will flag drift). `index.html` holds the HUD DOM/CSS, a global error handler, a WebGL availability check, and the import map.
 
 Structural facts that span sections:
 
