@@ -37,7 +37,7 @@ jobs:
         working-directory: tools
         run: |
           npm ci --no-audit --no-fund
-          npx puppeteer browsers install chrome --install-deps
+          npx puppeteer browsers install chrome
 
       - name: Regression suite
         if: ${{ !inputs.update_golden }}
