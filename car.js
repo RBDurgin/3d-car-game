@@ -377,11 +377,12 @@ function lathe(pts, segs = 40) {
   return g;
 }
 function tireProfile(R = 0.42, W = 0.17, bead = 0.29) {
+  // Listed +axial → −axial; reversed below so the lathe's faces point outward (else back-face culling makes the tyre see-through).
   return [
     [bead, W * 0.9], [bead + 0.05, W], [R - 0.04, W * 0.98], [R - 0.015, W * 0.88], [R - 0.002, W * 0.68],
     [R, W * 0.35], [R, -W * 0.35], [R - 0.002, -W * 0.68], [R - 0.015, -W * 0.88], [R - 0.04, -W * 0.98],
     [bead + 0.05, -W], [bead, -W * 0.9],
-  ];
+  ].reverse();
 }
 function knobbyTire(scale = 1) {
   const kit = new Kit();
