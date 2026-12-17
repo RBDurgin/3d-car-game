@@ -1,0 +1,3 @@
+# Dev/CI-only files: keep them out of CLI uploads (git-integration deploys serve the repo as-is).
+tools/
+.github/

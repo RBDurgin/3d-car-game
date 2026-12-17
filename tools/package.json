@@ -1,0 +1,12 @@
+{
+  "name": "velocity-circuit-dev-tools",
+  "private": true,
+  "description": "Dev/CI-only harness. Lives in tools/ (not the repo root) so Vercel never runs npm install for the zero-build game.",
+  "scripts": {
+    "test": "node regress.mjs",
+    "check": "node checkgame.mjs"
+  },
+  "devDependencies": {
+    "puppeteer": "25.16.0"
+  }
+}

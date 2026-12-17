@@ -1,0 +1,43 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>car bench (dev-only)</title>
+<script type="importmap">{ "imports": { "three": "../three.module.js", "three/addons/": "../vendor/three-addons/" } }</script>
+</head><body style="margin:0">
+<script type="module">
+// Dev-only: time renderer.render() for a grid of 5 cars. ?car=old uses tools/old-car.js (copy a previous car.js there to compare).
+// ?shadows=0 disables the shadow map; ?mat=std swaps physical materials for standard.
+import * as THREE from 'three';
+const q = new URLSearchParams(location.search);
+const { buildCar, CAR_STYLES } = await import(q.get('car') === 'old' ? './old-car.js' : '../car.js');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(960, 540);
+renderer.shadowMap.enabled = q.get('shadows') !== '0';
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xcfe0ee);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new THREE.Scene()).texture;
+scene.add(new THREE.HemisphereLight(0xbcd6f0, 0x60492e, 0.7));
+const sun = new THREE.DirectionalLight(0xffffff, 2.6);
+sun.position.set(6, 9, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12 });
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x555555 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+CAR_STYLES.forEach((s, i) => {
+  const c = buildCar(0x2266dd, s.id);
+  c.group.position.set((i - 2) * 3, 0, (i % 2) * 5);
+  if (q.get('mat') === 'std') c.group.traverse(o => { if (o.isMesh && o.material.isMeshPhysicalMaterial) o.material = new THREE.MeshStandardMaterial({ color: o.material.color }); });
+  scene.add(c.group);
+});
+const camera = new THREE.PerspectiveCamera(50, 960 / 540, 0.1, 200);
+camera.position.set(0, 4, 12); camera.lookAt(0, 0.5, 0);
+renderer.render(scene, camera);
+const gl = renderer.getContext();
+gl.finish();
+const t0 = performance.now();
+const N = 15;
+for (let i = 0; i < N; i++) renderer.render(scene, camera);
+gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+window.result = { ms: +((performance.now() - t0) / N).toFixed(1), tris: renderer.info.render.triangles, calls: renderer.info.render.calls };
+</script></body></html>
