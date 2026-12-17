@@ -1,0 +1,82 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>car preview (dev-only)</title>
+<style>html,body{margin:0;background:#cfe0ee;overflow:hidden}</style>
+<script type="importmap">{ "imports": { "three": "../three.module.js", "three/addons/": "../vendor/three-addons/" } }</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { buildCar } from '../car.js';
+
+const W = 760, H = 480;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xcfe0ee);
+
+// A simple sky-gradient environment so the clearcoat paint has something to reflect
+// (mirrors how game.js builds scene.environment via PMREM from a canvas sky).
+function skyTexture() {
+  const c = document.createElement('canvas'); c.width = 16; c.height = 256;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#9fc8ea'); g.addColorStop(0.5, '#dfeaf4'); g.addColorStop(1, '#6b7378');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 16, 256);
+  const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; return t;
+}
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromEquirectangular(skyTexture()).texture;
+
+scene.add(new THREE.HemisphereLight(0xbcd6f0, 0x60492e, 0.7));
+const sun = new THREE.DirectionalLight(0xffffff, 2.6);
+sun.position.set(6, 9, 5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -6; sun.shadow.camera.right = 6;
+sun.shadow.camera.top = 6; sun.shadow.camera.bottom = -6;
+scene.add(sun);
+
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(14, 48),
+  new THREE.MeshStandardMaterial({ color: 0x6f7d52, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// One car, colour matching the player's red so it matches what the user sees in-game.
+// ?style=<id> picks any CAR_STYLES entry (unknown ids fall back to the default).
+const style = new URLSearchParams(location.search).get('style') || undefined;
+const car = buildCar(0xd5212e, style);
+// buildCar() decides which parts cast shadows (mirrors the game)
+scene.add(car.group);
+
+const camera = new THREE.PerspectiveCamera(38, W / H, 0.1, 100);
+const target = new THREE.Vector3(0, 0.5, 0);
+
+// shoot(azimuthDeg, elevationDeg, dist): place the camera on a sphere around the car,
+// render synchronously, return a PNG data URL. azimuth 0 = looking at the tail (-Z),
+// 180 = nose; positive azimuth orbits to the car's left.
+window.shoot = (az = 200, el = 14, dist = 8) => {
+  const a = az * Math.PI / 180, e = el * Math.PI / 180;
+  camera.position.set(
+    target.x + dist * Math.cos(e) * Math.sin(a),
+    target.y + dist * Math.sin(e),
+    target.z + dist * Math.cos(e) * Math.cos(a));
+  camera.lookAt(target);
+  renderer.render(scene, camera);
+  return renderer.domElement.toDataURL('image/png');
+};
+
+window.__ready = true;
+</script>
+</body>
+</html>

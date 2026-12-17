@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      update_golden:
+        description: "Re-record tools/golden.json and upload it as an artifact (does not fail on diffs)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: "1"   # browser is installed explicitly below
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/package-lock.json
+
+      - name: Syntax check
+        run: for f in game track scenery weather items audio car car-kit; do node --check "$f.js"; done
+
+      - name: Install dev tools
+        working-directory: tools
+        run: |
+          npm ci --no-audit --no-fund
+          npx puppeteer browsers install chrome
+
+      - name: Regression suite
+        if: ${{ !inputs.update_golden }}
+        working-directory: tools
+        run: node regress.mjs
+
+      - name: Re-record golden
+        if: ${{ inputs.update_golden }}
+        working-directory: tools
+        run: node regress.mjs --update
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: regress-output
+          path: |
+            tools/regress-out/
+            tools/golden.json
+          if-no-files-found: ignore
