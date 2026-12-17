@@ -2,7 +2,10 @@
 // Everything (track, cars, scenery, textures) is generated procedurally at load.
 
 import * as THREE from 'three';
-import { buildCar, CAR_STYLES } from './car.js';
+import { buildCar, CAR_STYLES, preloadCarModels } from './car.js';
+
+// Optional glTF body overrides (CAR_STYLES[].model); a no-op when none are declared.
+await preloadCarModels();
 
 // ---------------------------------------------------------------- constants
 const LAPS = 3;
