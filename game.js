@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { buildCar, CAR_STYLES, preloadCarModels } from './car.js';
+import { ROAD_HALF, N, trackLen, samples, tangents, lefts, aiSpeedTable, nearestIndex } from './track.js';
 import { initAudio, updateAudio, blip, toggleMute } from './audio.js';
 
 // Optional glTF body overrides (CAR_STYLES[].model); a no-op when none are declared.
@@ -10,8 +11,6 @@ await preloadCarModels();
 
 // ---------------------------------------------------------------- constants
 const LAPS = 3;
-const ROAD_HALF = 8;          // half-width of the asphalt, metres
-const N = 800;                // track centerline sample count
 const AI_COUNT = 4;
 const PLAYER_MAX_SPEED = 53;  // m/s (~190 km/h)
 const NITRO_MAX = 3;          // charges the player can bank
@@ -246,31 +245,8 @@ function noise(ctx, w, h, count, alpha) {
   }
 }
 
-// ---------------------------------------------------------------- track
-const controlPoints = [
-  [0, 0], [70, -14], [135, 6], [185, 55], [205, 125], [160, 175],
-  [95, 160], [55, 105], [0, 120], [-45, 175], [-120, 185], [-175, 130],
-  [-185, 55], [-140, 10], [-90, 35], [-45, -5],
-].map(([x, z]) => new THREE.Vector3(x * 2.1, 0, z * 2.1));
-
-const curve = new THREE.CatmullRomCurve3(controlPoints, true, 'catmullrom', 0.45);
-const trackLen = curve.getLength();
-
-const samples = [];   // centerline points
-const tangents = [];  // unit tangents (direction of travel)
-const lefts = [];     // unit left vectors
-for (let i = 0; i < N; i++) {
-  const u = i / N;
-  const p = curve.getPointAt(u);
-  const t = curve.getTangentAt(u);
-  t.y = 0; t.normalize();
-  samples.push(p);
-  tangents.push(t);
-  lefts.push(new THREE.Vector3(t.z, 0, -t.x));
-}
-
-// Road ribbon geometry.
-{
+// ---------------------------------------------------------------- scenery
+function buildRoad() {
   const pos = [], uv = [], idx = [];
   for (let i = 0; i <= N; i++) {
     const j = i % N;
@@ -314,9 +290,10 @@ for (let i = 0; i < N; i++) {
   road.receiveShadow = true;
   scene.add(road);
 }
+buildRoad();
 
 // Start/finish line (the grid sits just past it, so the first crossing = lap 1 done).
-{
+function buildStartLine() {
   const tex = canvasTexture(128, 32, (ctx, w, h) => {
     const s = 16;
     for (let x = 0; x < w; x += s) for (let y = 0; y < h; y += s) {
@@ -333,28 +310,8 @@ for (let i = 0; i < N; i++) {
   line.rotation.z = -Math.atan2(tangents[0].x, tangents[0].z);
   scene.add(line);
 }
+buildStartLine();
 
-// AI target-speed table: slow into corners, fast on straights.
-const aiSpeedTable = new Float32Array(N);
-{
-  const ds = trackLen / N;
-  for (let i = 0; i < N; i++) {
-    const a = tangents[i], b = tangents[(i + 6) % N];
-    const angle = Math.acos(clamp(a.dot(b), -1, 1));
-    const curvature = angle / (6 * ds);
-    // v = sqrt(latGrip / curvature), capped
-    aiSpeedTable[i] = clamp(Math.sqrt(11 / Math.max(curvature, 1e-4)), 15, 50);
-  }
-  // backwards passes so the AI brakes *before* corners (decel ~14 m/s^2)
-  for (let pass = 0; pass < 3; pass++) {
-    for (let i = N - 1; i >= 0; i--) {
-      const next = aiSpeedTable[(i + 1) % N];
-      aiSpeedTable[i] = Math.min(aiSpeedTable[i], Math.sqrt(next * next + 2 * 14 * ds));
-    }
-  }
-}
-
-// ---------------------------------------------------------------- scenery
 function buildGround() {
   const grassTex = canvasTexture(128, 128, (ctx, w, h) => {
     ctx.fillStyle = '#4e8a3c'; ctx.fillRect(0, 0, w, h);
@@ -643,18 +600,6 @@ function placeOnGrid() {
     }
     car.lap = 1; car.finished = false; car.finishTime = 0; car.progress = 0;
   });
-}
-
-// Find the nearest centerline sample, searching a window around the last hit.
-function nearestIndex(pos, lastIdx) {
-  let best = lastIdx, bestD = Infinity;
-  for (let k = -25; k <= 35; k++) {
-    const i = (lastIdx + k + N) % N;
-    const dx = samples[i].x - pos.x, dz = samples[i].z - pos.z;
-    const d = dx * dx + dz * dz;
-    if (d < bestD) { bestD = d; best = i; }
-  }
-  return best;
 }
 
 // ---------------------------------------------------------------- powerups & hazards
